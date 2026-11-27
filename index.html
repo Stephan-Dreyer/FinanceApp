@@ -45,7 +45,7 @@ main{max-width:1240px;padding:28px 32px}.ch{height:170px}
 </style></head><body><main id="app"></main><nav id="nav" hidden></nav><div id="toast"></div>
 <script>
 const LS=localStorage,$=s=>document.querySelector(s),SCOPE='https://www.googleapis.com/auth/spreadsheets';
-let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,tab='o',view=LS.view||'Fortnightly';
+let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,bsel='All',tab='o',view=LS.view||'Fortnightly';
 const money=n=>typeof n=='number'?n.toLocaleString('en-AU',{style:'currency',currency:'AUD'}):'–';
 const pct=n=>typeof n=='number'?(n*100).toFixed(1)+'%':'';
 const pct2=n=>typeof n=='number'?(n*100).toFixed(2)+'%':'';
@@ -98,24 +98,24 @@ function imp(){
   const A=D.a.filter(a=>a[0]&&a[1]!='Offset pool');
   return `<div class="card wide"><h2>Import preview</h2><p class="mute">Report as at ${dstr(IMP.date)}. Balances will be overwritten and a snapshot saved.</p><form id="imp">${IMP.rows.map((r,i)=>{const a=A.find(x=>x[0]==r.map);
     return `<div class="g2"><label>${esc(r.name)} ending ${r.num.slice(-4)}<select name="m${i}"><option value="">Choose account</option><option value="-"${r.ign?' selected':''}>Ignore</option>${A.map(x=>`<option${x[0]==r.map?' selected':''}>${esc(x[0])}</option>`).join('')}</select></label><div class="r"><span class="mute">${a?money(a[4])+' now':''}</span><br><b>${money(r.bal)}</b></div></div>`}).join('')}<button>Overwrite balances and save snapshot</button><button type="button" class="ghost" data-a="impx">Cancel</button></form></div>`}
-const RG=['Overview!A4:B14','Overview!A17:B21','Positions!A4:N33','Accounts!A4:L13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:L503','Balances!A4:B1003','Trades!A4:A1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23','Snapshots!A4:A503'];
+const RG=['Overview!A4:B14','Overview!A17:B21','Positions!A4:N33','Accounts!A4:L13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:L503','Balances!A4:B1003','Trades!A4:F1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23','Snapshots!A4:A503'];
 async function load(){
   const j=await api('values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&'+RG.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
   const v=j.valueRanges.map(x=>x.values||[]);
-  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],bk:v[7],nsn:v[15].length+4,nb:v[7].length+4,nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],np:v[13].length+4,tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
+  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],bk:v[7],nsn:v[15].length+4,nb:v[7].length+4,tr:v[8],nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],np:v[13].length+4,tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
 async function refresh(){await load();show()}
 async function run(fn){try{await fn()}catch(e){if(e.message=='expired'){toast('Session expired. Tap Sign in.',1);gate()}else toast(e.message,1)}}
 
 const CH=[['Liquid assets',3,1],['Cash',1,1],['Stocks',2,1],['Change per snapshot',5],['Cash change',6],['Stock change',7],['Change per day',9],['Market gain on holdings',11]];
-function chart(rows,[name,ix,line]){
+function chart(rows,[name,ix,line],extra=''){
   const p=rows.filter(r=>typeof r[0]=='number'&&typeof r[ix]=='number'),last=p.at(-1),v=last?.[ix];
   const head=`<h2><span>${name}</span><span class="${line?'':cls(v)}">${typeof v=='number'?(line?money(v):sgn(v)):''}</span></h2>`;
-  if(p.length<2)return`<div class="sl card">${head}<p class="mute">Not enough snapshots yet.</p></div>`;
+  if(p.length<2)return`<div class="sl card">${head}${extra}<p class="mute">Not enough data yet.</p></div>`;
   const W=340,H=120,pad=line?0:4,x0=p[0][0],x1=last[0],ys=p.map(r=>r[ix]),lo=Math.min(...ys,line?Infinity:0),hi=Math.max(...ys,line?-Infinity:0);
   const X=d=>pad+(d-x0)/(x1-x0)*(W-2*pad),Y=y=>H-4-(y-lo)/(hi-lo||1)*(H-8);let g;
   if(line){const d=p.map((r,i)=>(i?'L':'M')+X(r[0]).toFixed(1)+' '+Y(r[ix]).toFixed(1)).join('');g=`<path d="${d}L${W} ${H}L0 ${H}Z" fill="var(--acc)" opacity=".12"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
   else{const w=Math.max(1,W/p.length*.7),z=Y(0);g=p.map(r=>{const y=Y(r[ix]);return`<rect x="${(X(r[0])-w/2).toFixed(1)}" y="${Math.min(y,z).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.abs(y-z).toFixed(1)}" fill="var(${r[ix]<0?'--neg':'--acc'})"/>`}).join('')+`<path d="M0 ${z}H${W}" stroke="var(--line)"/>`}
-  return`<div class="sl card">${head}<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="${name}">${g}</svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div></div>`}
+  return`<div class="sl card">${head}${extra}<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="${name}">${g}</svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div></div>`}
 
 function ovw(){
   const k=D.k,ch=D.s[2]?.[1],held=D.p.filter(r=>r[13]=='Held'),other=D.p.filter(r=>r[0]&&r[13]!='Held').length;
@@ -134,14 +134,30 @@ function mon(){
   return `<h2>Cash</h2><div class="tiles"><div class="card tile"><span class="mute">Total cash</span><b>${money(c[1])}</b></div><div class="card tile"><span class="mute">Est. interest this month</span><b>${money(c[6])}</b></div></div>
   <div class="cols">${IMP?imp():''}<div class="card"><h2>Accounts</h2>${list}</div>
   <div class="card"><h2>Interest by month</h2><table>${mi}</table><p class="mute">Est. this month: ${money(c[6])}</p>${Math.abs(c[5])>.005?`<p class="neg">Allocations are ${money(Math.abs(c[5]))} ${c[5]<0?'more':'less'} than the offset account balance. Update the offset balance below so they match.</p>`:''}</div>
-  <div class="card"><h2>Update balances</h2><form id="bal"><label>Date<input type="date" name="date" required value="${today()}"></label>${A.map((a,i)=>`<div class="g2"><label>${esc(a[0])}<input type="number" step=".01" name="b${i}" required value="${a[4]??''}"${isP(a)?' class="pool"':''}></label>${isP(a)?'':`<label>Offset held elsewhere<input class="off" type="number" step=".01" name="o${i}" value="${a[5]||0}"></label>`}</div>`).join('')}<p id="chk" class="mute"></p><button>Save balances</button></form></div>
-  <div class="card"><h2>Import bank report</h2><p class="mute">Choose your Proof of Balance PDF. It is read on this device only.</p><input type="file" id="rep" accept="application/pdf"></div></div>`}
+  <div class="card wide"><h2>Update balances</h2><form id="bal"><label>Date<input type="date" name="date" required value="${today()}"></label>${A.map((a,i)=>`<div class="g2"><label>${esc(a[0])}<input type="number" step=".01" name="b${i}" required value="${a[4]??''}"${isP(a)?' class="pool"':''}></label>${isP(a)?'':`<label>Offset held elsewhere<input class="off" type="number" step=".01" name="o${i}" value="${a[5]||0}"></label>`}</div>`).join('')}<p id="chk" class="mute"></p><button>Save balances</button></form></div>
+  <div class="card"><h2>Import bank report</h2><p class="mute">Choose your Proof of Balance PDF. It is read on this device only.</p><input type="file" id="rep" accept="application/pdf"></div>${ratesCard()}</div>`}
 
-function stk(){
+function stkForms(){
   const f=(id,x,b)=>`<form id="${id}"><div class="g2"><label>Date<input type="date" name="date" required value="${today()}"></label><label>Ticker<input name="ticker" list="tk" required></label></div>${x}<button>${b}</button></form>`;
   return `<datalist id="tk">${D.tk.map(t=>`<option>${esc(t)}</option>`).join('')}</datalist>
   <div class="cols"><div class="card"><h2>Add trade</h2>${f('trade',`<div class="g2"><label>Type<select name="side"><option>Buy<option>Sell</select></label><label>Units<input type="number" step="any" name="units" required></label></div><div class="g2"><label>Price per unit<input type="number" step="any" name="price" required></label><label>Brokerage<input type="number" step="any" name="fee"></label></div><label>Google symbol, for new tickers only (default ASX:TICKER)<input name="sym"></label>`,'Save trade')}</div>
   <div class="card"><h2>Add dividend</h2>${f('div',`<label>Amount<input type="number" step=".01" name="amt" required></label>`,'Save dividend')}</div></div>`}
+
+const PAL=['#1f6f5c','#4a79c4','#b8872f','#7a5bb3','#c25b4a','#3d9aa8','#8a8f3a','#a05a8a'];
+function stk(){
+  const held=D.p.filter(r=>r[13]=='Held'&&r[8]>0),tot=held.reduce((a,r)=>a+r[8],0),k=D.k;let cum=0,off=0;
+  const tr=D.tr.filter(r=>typeof r[0]=='number').sort((a,b)=>a[0]-b[0]),inv=tr.map(r=>[r[0],cum+=r[2]*r[3]+(+r[4]||0)]);
+  const tks=[...new Set(tr.filter(r=>r[2]>0).map(r=>r[1]))].sort(),m={};
+  tr.filter(r=>r[2]>0&&(bsel=='All'||r[1]==bsel)).forEach(r=>{const d=new Date((r[0]-25569)*864e5),q=d.getUTCFullYear()*12+d.getUTCMonth();m[q]=(m[q]||0)+r[2]*r[3]+(+r[4]||0)});
+  const ks=Object.keys(m).map(Number),lo=Math.min(...ks),buys=ks.length?Array.from({length:Math.max(...ks)-lo+1},(_,i)=>[Date.UTC(Math.floor((lo+i)/12),(lo+i)%12,1)/864e5+25569,m[lo+i]||0]):[];
+  const donut=held.map((r,i)=>{const p=r[8]/tot*100,e=`<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${PAL[i%8]}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${25-off}"/>`;off+=p;return e}).join('');
+  const gains=[...held].sort((a,b)=>b[10]-a[10]),mx=Math.max(...gains.map(r=>Math.abs(r[10]||0)),.0001);
+  const T=([a,b,g])=>`<div class="card tile"><span class="mute">${a}</span><b class="${g?cls(b):''}">${g==2?pct(b):money(b)}</b></div>`;
+  return `<div class="tiles">${[['Portfolio value',k[1]],['Net invested',k[5]],['Profit',k[6],1],['Total return',k[9],2]].map(T).join('')}</div>
+  <div class="cols"><div class="card"><h2>Composition</h2><div class="row" style="justify-content:center"><svg viewBox="0 0 42 42" width="170" height="170" role="img" aria-label="Portfolio composition">${donut}</svg></div>${held.map((r,i)=>`<div class="row"><span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${PAL[i%8]};margin-right:8px"></i>${esc(r[0])}</span><span>${pct(r[8]/tot)} <span class="mute">${money(r[8])}</span></span></div>`).join('')}</div>
+  <div class="card"><h2>Gain by holding</h2>${gains.map(r=>`<div><div class="row" style="border:0;padding-bottom:0"><span>${esc(r[0])}</span><span class="${cls(r[9])}">${pct(r[10])} (${sgn(r[9])})</span></div><div class="bar"><i style="width:${Math.abs(r[10]||0)/mx*100}%;background:var(${r[9]<0?'--neg':'--acc'})"></i></div></div>`).join('')}</div>
+  ${chart(inv,['Net invested over time',1,1],`<p class="mute">Portfolio value ${money(k[1])}, a gain of <span class="${cls(k[6])}">${sgn(k[6])}</span></p>`)}
+  ${chart(buys,['Buys per month',1],`<label>Show<select id="bsel"><option>All</option>${tks.map(t=>`<option${t==bsel?' selected':''}>${esc(t)}</option>`).join('')}</select></label>`)}</div>`+stkForms()}
 
 const VC={Yearly:7,'Half-yearly':8,Quarterly:9,Monthly:10,Fortnightly:11,Weekly:12},CATS=['Income','Expenses','Spending','Savings'],FREQ=[...Object.keys(VC),'% disposable','% net income'],CC={Income:'var(--acc)',Expenses:'#b8872f',Spending:'#4a79c4',Savings:'#7a5bb3'};
 const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
@@ -172,10 +188,10 @@ const FORMS={
   item:async d=>{const p=d.freq[0]=='%';await put('BudgetItems',D.ni,[[d.name.trim(),d.cat,d.freq,p?+d.amt/100:+d.amt,d.acct,'']]);toast('Budget item saved');await refresh()}};
 async function snap(){await saveSnap(ser(today()));toast('Snapshot saved');await refresh()}
 
-function rat(){
+function ratesCard(){
   const bank=D.a.find(a=>a[0]&&a[1]!='Offset pool')?.[2],off=D.am[0];
-  return `<h2>Interest rates</h2><div class="cols"><div class="card"><form id="rates"><label>Bank accounts (% per year)<input type="number" step="0.01" name="bank" required value="${(bank*100).toFixed(2)}"></label><label>Offset account held elsewhere (% per year)<input type="number" step="0.01" name="off" required value="${(off*100).toFixed(2)}"></label><button>Save rates</button></form><p class="mute">The new rates apply to every account, including past months in the interest estimate.</p></div></div>`}
-const TABS={o:['Overview',ovw],m:['Money',mon],s:['Stonks',stk],b:['Budget',bud],r:['Rates',rat]};
+  return `<div class="card"><h2>Interest rates</h2><form id="rates"><label>Bank accounts (% per year)<input type="number" step="0.01" name="bank" required value="${(bank*100).toFixed(2)}"></label><label>Offset account held elsewhere (% per year)<input type="number" step="0.01" name="off" required value="${(off*100).toFixed(2)}"></label><button>Save rates</button></form><p class="mute">Applies to every account, including past months in the interest estimate.</p></div>`}
+const TABS={o:['Overview',ovw],m:['Money',mon],s:['Stonks',stk],b:['Budget',bud]};
 function show(){
   $('#nav').hidden=false;
   $('#nav').innerHTML=Object.entries(TABS).map(([k,[n]])=>`<button data-t="${k}" class="${k==tab?'on':''}">${n}</button>`).join('');
@@ -194,6 +210,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.dataset.a=='impx'){IMP=null;show()}});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;run(()=>FORMS[f.id](Object.fromEntries(new FormData(f))))});
 document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}
+  if(e.target.id=='bsel'){bsel=e.target.value;show()}
   if(e.target.id=='rep'&&e.target.files[0])run(()=>readReport(e.target.files[0]))});
 document.addEventListener('input',e=>{const f=e.target.form,pool=f?.querySelector('.pool');if(f?.id!='bal'||!pool)return;
   const sum=[...f.querySelectorAll('.off')].reduce((s,i)=>s+(+i.value||0),0);
