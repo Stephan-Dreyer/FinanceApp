@@ -25,12 +25,24 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);b
 nav button{flex:1;background:none;color:var(--mute);border-radius:0;min-height:56px;font-weight:500}nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 2px var(--acc)}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));padding:12px;border-radius:10px;background:var(--ink);color:var(--bg);opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}#toast.show{opacity:1}#toast.bad{background:var(--neg);color:#fff}
 details{font-size:13px;color:var(--mute);margin:12px 0}
+.car{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.sl{flex:0 0 100%;scroll-snap-align:start;margin:12px 0}.sl h2{display:flex;justify-content:space-between}
+.cols>.card{margin:0 0 12px}
+@media(min-width:900px){
+body{padding:0 0 0 200px}
+nav{top:0;right:auto;width:200px;flex-direction:column;border-top:0;border-right:1px solid var(--line);padding-top:16px}
+nav button{min-height:48px;text-align:left;padding-left:20px}nav button.on{box-shadow:inset 3px 0 var(--acc)}
+main{max-width:1240px;padding:28px 32px}.ch{height:170px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:0 16px;align-items:start}
+.car{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));overflow:visible}.sl{flex:none}
+#toast{left:216px;bottom:16px}}
 </style></head><body><main id="app"></main><nav id="nav" hidden></nav><div id="toast"></div>
 <script>
 const LS=localStorage,$=s=>document.querySelector(s),SCOPE='https://www.googleapis.com/auth/spreadsheets';
-let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,tab='o',view=LS.view||'Fortnightly';
+let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,tab='o',view=LS.view||'Fortnightly';
 const money=n=>typeof n=='number'?n.toLocaleString('en-AU',{style:'currency',currency:'AUD'}):'–';
 const pct=n=>typeof n=='number'?(n*100).toFixed(1)+'%':'';
+const pct2=n=>typeof n=='number'?(n*100).toFixed(2)+'%':'';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dstr=n=>new Date((n-25569)*864e5).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const ser=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5+25569};
@@ -48,65 +60,107 @@ async function api(p,o={}){
   if(r.status==401)throw new Error('expired');
   const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);return j}
 const COL='ABCDEFGHIJKLMNO';
+const bput=(tab,l)=>api('values:batchUpdate',{method:'POST',body:JSON.stringify({valueInputOption:'RAW',data:l.map(([r,v])=>({range:`${tab}!A${r}:${COL[v.length-1]}${r}`,values:[v]}))})});
 const put=(tab,r,v)=>api(`values/${tab}!A${r}:${COL[v[0].length-1]}${r+v.length-1}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:v})});
 
-const RG=['Overview!A4:B14','Overview!A17:B21','Overview!A25:H39','Accounts!A4:K13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:D503','Balances!A4:A1003','Trades!A4:A1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23'];
+const putR=(r,v)=>api(`values/${r}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:v})});
+const PDFV='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/',MON=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const loadPdf=()=>window.pdfjsLib?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src=PDFV+'pdf.min.js';e.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc=PDFV+'pdf.worker.min.js';ok()};e.onerror=()=>no(new Error('Could not load the PDF reader'));document.head.appendChild(e)});
+async function upBal(dt,items){let n=D.nb;const w=[];
+  items.forEach(([name,bank,off])=>{const v=[dt,name,bank,off,''],m=D.bk.map((r,j)=>r[0]==dt&&r[1]==name?j+4:0).filter(Boolean);
+    if(m.length){w.push([m[0],v]);m.slice(1).forEach(r=>w.push([r,['','','','','']]))}else w.push([n++,v])});
+  await bput('Balances',w)}
+async function saveSnap(dt){const k=D.k,j=D.sn.findIndex(r=>r[0]==dt);await put('Snapshots',j>=0?j+4:D.nsn,[[dt,k[0],k[3],k[4],k[2]]])}
+async function readReport(f){
+  await loadPdf();
+  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,lines=[];
+  for(let p=1;p<=pdf.numPages;p++){const L={};(await(await pdf.getPage(p)).getTextContent()).items.forEach(i=>{const y=Math.round(i.transform[5]/3);(L[y]=L[y]||[]).push([i.transform[4],i.str])});
+    Object.keys(L).sort((a,b)=>b-a).forEach(y=>lines.push(L[y].sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join(' ').replace(/\s+/g,' ').trim()))}
+  const rows=[];let c=null;
+  for(const t of lines){
+    if(/^Total\b/.test(t))break;
+    const nm=t.match(/^(.*?Account)(?:\s+[\d,]+\.\d{2}.*)?$/),nu=t.match(/\d{6}\s*\|\s*(\d{6,})/),am=[...t.matchAll(/([\d,]+\.\d{2})\s*(CR|DR)/g)].pop();
+    if(nm){c={name:nm[1]};rows.push(c)}
+    if(nu&&c)c.num=nu[1];
+    if(am&&c)c.bal=(am[2]=='DR'?-1:1)*parseFloat(am[1].replace(/,/g,''));}
+  const ok=rows.filter(r=>r.num&&typeof r.bal=='number');if(!ok.length)throw new Error('No accounts found in that report');
+  const d=lines.join(' ').match(/as at\s+(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/i),used=new Set();
+  IMP={date:d?Date.UTC(+d[3],MON.indexOf(d[2].slice(0,3).toLowerCase()),+d[1])/864e5+25569:ser(today()),rows:ok.map(r=>{
+    const l=r.num.slice(-4),ign=/transaction/i.test(r.name),a=ign?null:D.a.find(a=>a[0]&&a[11]!==undefined&&a[11]!==''&&String(a[11]).padStart(4,'0')==l)||D.a.find(a=>a[0]&&a[1]!='Offset pool'&&!used.has(a[0])&&Math.abs(a[4]-r.bal)<.005);
+    if(a)used.add(a[0]);return{...r,map:a?.[0],ign}})};
+  tab='m';show()}
+function imp(){
+  const A=D.a.filter(a=>a[0]&&a[1]!='Offset pool');
+  return `<div class="card"><h2>Import preview</h2><p class="mute">Report as at ${dstr(IMP.date)}. Balances will be overwritten and a snapshot saved.</p><form id="imp">${IMP.rows.map((r,i)=>{const a=A.find(x=>x[0]==r.map);
+    return `<div class="g2"><label>${esc(r.name)} ending ${r.num.slice(-4)}<select name="m${i}"><option value="">Choose account</option><option value="-"${r.ign?' selected':''}>Ignore</option>${A.map(x=>`<option${x[0]==r.map?' selected':''}>${esc(x[0])}</option>`).join('')}</select></label><div class="r"><span class="mute">${a?money(a[4])+' now':''}</span><br><b>${money(r.bal)}</b></div></div>`}).join('')}<button>Overwrite balances and save snapshot</button><button type="button" class="ghost" data-a="impx">Cancel</button></form></div>`}
+const RG=['Overview!A4:B14','Overview!A17:B21','Positions!A4:N33','Accounts!A4:L13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:L503','Balances!A4:B1003','Trades!A4:A1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23','Snapshots!A4:A503'];
 async function load(){
   const j=await api('values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&'+RG.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
   const v=j.valueRanges.map(x=>x.values||[]);
-  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],nb:v[7].length+4,nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
+  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],bk:v[7],nsn:v[15].length+4,nb:v[7].length+4,nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
 async function refresh(){await load();show()}
 async function run(fn){try{await fn()}catch(e){if(e.message=='expired'){toast('Session expired. Tap Sign in.',1);gate()}else toast(e.message,1)}}
 
-function chart(rows){
-  const p=rows.filter(r=>typeof r[0]=='number'&&typeof r[3]=='number');if(p.length<2)return'';
-  const W=340,H=120,x0=p[0][0],x1=p.at(-1)[0],ys=p.map(r=>r[3]),lo=Math.min(...ys),hi=Math.max(...ys);
-  const X=d=>(d-x0)/(x1-x0)*W,Y=v=>H-4-(v-lo)/(hi-lo||1)*(H-8);
-  const d=p.map((r,i)=>(i?'L':'M')+X(r[0]).toFixed(1)+' '+Y(r[3]).toFixed(1)).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="Liquid assets over time"><path d="${d}L${W} ${H}L0 ${H}Z" fill="var(--acc)" opacity=".12"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div>`}
+const CH=[['Liquid assets',3,1],['Cash',1,1],['Stocks',2,1],['Change per snapshot',5],['Cash change',6],['Stock change',7],['Change per day',9],['Market gain on holdings',11]];
+function chart(rows,[name,ix,line]){
+  const p=rows.filter(r=>typeof r[0]=='number'&&typeof r[ix]=='number'),last=p.at(-1),v=last?.[ix];
+  const head=`<h2><span>${name}</span><span class="${line?'':cls(v)}">${typeof v=='number'?(line?money(v):sgn(v)):''}</span></h2>`;
+  if(p.length<2)return`<div class="sl card">${head}<p class="mute">Not enough snapshots yet.</p></div>`;
+  const W=340,H=120,pad=line?0:4,x0=p[0][0],x1=last[0],ys=p.map(r=>r[ix]),lo=Math.min(...ys,line?Infinity:0),hi=Math.max(...ys,line?-Infinity:0);
+  const X=d=>pad+(d-x0)/(x1-x0)*(W-2*pad),Y=y=>H-4-(y-lo)/(hi-lo||1)*(H-8);let g;
+  if(line){const d=p.map((r,i)=>(i?'L':'M')+X(r[0]).toFixed(1)+' '+Y(r[ix]).toFixed(1)).join('');g=`<path d="${d}L${W} ${H}L0 ${H}Z" fill="var(--acc)" opacity=".12"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+  else{const w=Math.max(1,W/p.length*.7),z=Y(0);g=p.map(r=>{const y=Y(r[ix]);return`<rect x="${(X(r[0])-w/2).toFixed(1)}" y="${Math.min(y,z).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.abs(y-z).toFixed(1)}" fill="var(${r[ix]<0?'--neg':'--acc'})"/>`}).join('')+`<path d="M0 ${z}H${W}" stroke="var(--line)"/>`}
+  return`<div class="sl card">${head}<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="${name}">${g}</svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div></div>`}
 
 function ovw(){
-  const k=D.k,ch=D.s[2]?.[1],held=D.p.filter(r=>r[7]=='Held'),other=D.p.filter(r=>r[0]&&r[7]!='Held').length;
+  const k=D.k,ch=D.s[2]?.[1],held=D.p.filter(r=>r[13]=='Held'),other=D.p.filter(r=>r[0]&&r[13]!='Held').length;
   return `<p class="mute">Liquid assets</p><h1>${money(k[4])}</h1>
-  <p class="${cls(ch)}">${typeof ch=='number'?sgn(ch)+' since '+dstr(D.s[0][1]):'No snapshot yet'}</p>${chart(D.sn)}
-  <div class="card">${row('Cash',money(k[0]))}${row('Stocks + Investing account',money(k[3]))}</div>
+  <p class="${cls(ch)}">${typeof ch=='number'?sgn(ch)+' since '+dstr(D.s[0][1]):'No snapshot yet'}</p>
+  <div class="car">${CH.map(c=>chart(D.sn,c)).join('')}</div>
+  <div class="cols"><div class="card">${row('Cash',money(k[0]))}${row('Stocks + Investing account',money(k[3]))}</div>
   <div class="card"><h2>Investments</h2>${row('Profit',money(k[6]),cls(k[6]))}${row('Dividends',money(k[7]))}${row('Total return',money(k[8])+' ('+pct(k[9])+')',cls(k[8]))}${row('Est. interest this month',money(k[10]))}</div>
-  <div class="card"><h2>Positions</h2><table><tr><th>Holding</th><th>Value</th><th>Gain</th><th>%</th></tr>${held.map(r=>`<tr><td>${esc(r[0])}</td><td>${money(r[3])}</td><td class="${cls(r[4])}">${money(r[4])}</td><td>${pct(r[5])}</td></tr>`).join('')}</table>${other?`<p class="mute">${other} closed or flagged positions are on the Positions tab.</p>`:''}</div>
-  <button data-a="snap">Capture snapshot</button>`}
+  <div class="card"><h2>Positions</h2>${held.map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${Number(r[5]).toLocaleString('en-AU',{maximumFractionDigits:6})} units, avg ${money(r[7])}, now ${money(r[4])}</span></span><span class="r">${money(r[8])}<br><span class="${cls(r[9])}">${sgn(r[9])} (${pct(r[10])})</span></span></div>`).join('')}${other?`<p class="mute">${other} closed or flagged positions are on the Positions tab.</p>`:''}</div>
+  <div><button data-a="snap">Capture snapshot</button></div></div>`}
 
 function mon(){
-  const A=D.a.filter(a=>a[0]),c=D.am;
-  const list=A.filter(a=>a[1]!='Offset pool').map(a=>`<div class="row"><span>${esc(a[0])}${a[5]?`<br><span class="mute">incl. ${money(a[5])} offset</span>`:''}</span><span class="r"><b>${money(a[6])}</b><br><span class="mute ${cls(a[9])}">${sgn(a[9])}</span></span></div>`).join('');
+  const A=D.a.filter(a=>a[0]),c=D.am,isP=a=>a[1]=='Offset pool';
+  const list=A.filter(a=>!isP(a)).map(a=>`<div class="row"><span>${esc(a[0])}<br><span class="mute">${pct2(a[2])}${a[5]?`, ${money(a[5])} offset at ${pct2(c[0])}`:''}</span></span><span class="r"><b>${money(a[6])}</b><br><span class="mute ${cls(a[9])}">${sgn(a[9])}</span></span></div>`).join('');
   const mi=D.i.filter(r=>typeof r[0]=='number').slice(-6).reverse().map(r=>`<tr><td>${new Date((r[0]-25569)*864e5).toLocaleDateString('en-AU',{month:'short',year:'numeric',timeZone:'UTC'})}</td><td>${money(r[11])}</td></tr>`).join('');
-  return `<h2>Cash</h2><div class="card">${list}${row('<b>Total</b>',money(c[1]))}</div>
-  <div class="card"><h2>Interest by month</h2><table>${mi}</table><p class="mute">Est. this month: ${money(c[6])}</p>${Math.abs(c[5])>.005?`<p class="neg">Offset check is ${money(c[5])}. Allocations should add up to the offset account balance.</p>`:''}</div>
-  <div class="card"><h2>Update balances</h2><form id="bal"><label>Date<input type="date" name="date" required value="${today()}"></label>${A.map((a,i)=>`<div class="g2"><label>${esc(a[0])}<input type="number" step=".01" name="b${i}" required value="${a[4]??''}"></label>${a[1]=='Offset pool'?'':`<label>Offset held elsewhere<input type="number" step=".01" name="o${i}" value="${a[5]||0}"></label>`}</div>`).join('')}<button>Save balances</button></form></div>
-  <div class="card"><h2>Bank statement import</h2><p class="mute">Coming soon.</p><button disabled>Import statement</button></div>`}
+  return `<h2>Cash</h2><div class="cols">${IMP?imp():''}<div class="card">${list}${row('<b>Total</b>',money(c[1]))}</div>
+  <div class="card"><h2>Interest rates</h2>${A.map(a=>row(esc(a[0])+(isP(a)?' <span class="mute">(held elsewhere)</span>':''),pct2(a[2]))).join('')}</div>
+  <div class="card"><h2>Interest by month</h2><table>${mi}</table><p class="mute">Est. this month: ${money(c[6])}</p>${Math.abs(c[5])>.005?`<p class="neg">Allocations are ${money(Math.abs(c[5]))} ${c[5]<0?'more':'less'} than the offset account balance. Update the offset balance below so they match.</p>`:''}</div>
+  <div class="card"><h2>Update balances</h2><form id="bal"><label>Date<input type="date" name="date" required value="${today()}"></label>${A.map((a,i)=>`<div class="g2"><label>${esc(a[0])}<input type="number" step=".01" name="b${i}" required value="${a[4]??''}"${isP(a)?' class="pool"':''}></label>${isP(a)?'':`<label>Offset held elsewhere<input class="off" type="number" step=".01" name="o${i}" value="${a[5]||0}"></label>`}</div>`).join('')}<p id="chk" class="mute"></p><button>Save balances</button></form></div>
+  <div class="card"><h2>Import bank report</h2><p class="mute">Choose your Proof of Balance PDF. It is read on this device only.</p><input type="file" id="rep" accept="application/pdf"></div></div>`}
 
 function stk(){
   const f=(id,x,b)=>`<form id="${id}"><div class="g2"><label>Date<input type="date" name="date" required value="${today()}"></label><label>Ticker<input name="ticker" list="tk" required></label></div>${x}<button>${b}</button></form>`;
   return `<datalist id="tk">${D.tk.map(t=>`<option>${esc(t)}</option>`).join('')}</datalist>
-  <div class="card"><h2>Add trade</h2>${f('trade',`<div class="g2"><label>Type<select name="side"><option>Buy<option>Sell</select></label><label>Units<input type="number" step="any" name="units" required></label></div><div class="g2"><label>Price per unit<input type="number" step="any" name="price" required></label><label>Brokerage<input type="number" step="any" name="fee"></label></div>`,'Save trade')}</div>
-  <div class="card"><h2>Add dividend</h2>${f('div',`<label>Amount<input type="number" step=".01" name="amt" required></label>`,'Save dividend')}</div>`}
+  <div class="cols"><div class="card"><h2>Add trade</h2>${f('trade',`<div class="g2"><label>Type<select name="side"><option>Buy<option>Sell</select></label><label>Units<input type="number" step="any" name="units" required></label></div><div class="g2"><label>Price per unit<input type="number" step="any" name="price" required></label><label>Brokerage<input type="number" step="any" name="fee"></label></div>`,'Save trade')}</div>
+  <div class="card"><h2>Add dividend</h2>${f('div',`<label>Amount<input type="number" step=".01" name="amt" required></label>`,'Save dividend')}</div></div>`}
 
 const VC={Yearly:7,'Half-yearly':8,Quarterly:9,Monthly:10,Fortnightly:11,Weekly:12},CATS=['Income','Expenses','Spending','Savings'],FREQ=[...Object.keys(VC),'% disposable','% net income'];
 const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
 function bud(){
   const it=D.b.filter(r=>r[0]),c=VC[view],sum=k=>it.filter(r=>r[1]==k).reduce((s,r)=>s+(+r[c]||0),0);
-  const sec=CATS.map(k=>`<div class="card"><div class="row"><h2>${k}</h2><b>${money(sum(k))}</b></div>${it.filter(r=>r[1]==k).map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${esc(r[4])}</span></span><span class="r">${money(+r[c])}<br><span class="mute">${pct(r[13])} of income</span></span></div>`).join('')}</div>`).join('');
+  const sec=CATS.map(k=>`<div class="card"><div class="row"><h2>${k}</h2><span class="r"><b>${money(sum(k))}</b><br><span class="mute">${pct(sum(k)/sum('Income'))} of income</span></span></div>${it.filter(r=>r[1]==k).map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${esc(r[4])}</span></span><span class="r">${money(+r[c])}<br><span class="mute">${pct(r[13])} of income</span></span></div>`).join('')}</div>`).join('');
   const tr=D.t.slice(0,10).filter(r=>r[0]&&typeof r[5]=='number').map(r=>`<tr><td>${esc(r[0])}</td><td>${money(r[5])}</td></tr>`).join('');
   return `<label>View<select id="view">${Object.keys(VC).map(v=>`<option ${v==view?'selected':''}>${v}</option>`).join('')}</select></label>
-  <div class="card">${row('Left after budget',money(sum('Income')-sum('Expenses')-sum('Spending')-sum('Savings')))}</div>${sec}
+  <div class="card">${row('Left after budget',money(sum('Income')-sum('Expenses')-sum('Spending')-sum('Savings')))}</div><div class="cols">${sec}
   <div class="card"><h2>Automated transfers per pay</h2><p class="mute">From ${esc(D.ac[0]||'Income')}</p><table>${tr}<tr><td><b>Total</b></td><td><b>${money(D.t[10]?.[5])}</b></td></tr></table></div>
-  <div class="card"><h2>Add budget item</h2><form id="item"><label>Name<input name="name" required></label><div class="g2"><label>Category<select name="cat">${opts(CATS)}</select></label><label>Frequency<select name="freq">${opts(FREQ)}</select></label></div><div class="g2"><label>Amount (a percent for % options)<input type="number" step="any" name="amt" required></label><label>Nominated account<select name="acct">${opts(D.ac)}</select></label></div><button>Save item</button></form></div>`}
+  <div class="card"><h2>Add budget item</h2><form id="item"><label>Name<input name="name" required></label><div class="g2"><label>Category<select name="cat">${opts(CATS)}</select></label><label>Frequency<select name="freq">${opts(FREQ)}</select></label></div><div class="g2"><label>Amount (a percent for % options)<input type="number" step="any" name="amt" required></label><label>Nominated account<select name="acct">${opts(D.ac)}</select></label></div><button>Save item</button></form></div></div>`}
 
 const FORMS={
   cfg:d=>{const m=d.url.match(/\/d\/([\w-]+)/);if(!m)throw new Error('That is not a Google Sheet URL');cfg={cid:d.cid.trim(),sid:m[1]};LS.cfg=JSON.stringify(cfg);tc=null;gate()},
-  bal:async d=>{const dt=ser(d.date);await put('Balances',D.nb,D.a.filter(a=>a[0]).map((a,i)=>[dt,a[0],+d['b'+i],+d['o'+i]||0,'']));toast('Balances saved');await refresh()},
+  bal:async d=>{await upBal(ser(d.date),D.a.filter(a=>a[0]).map((a,i)=>[a[0],+d['b'+i],+d['o'+i]||0]));toast('Balances saved');await refresh()},
+  imp:async d=>{const used=new Set(),items=[],map={};
+    IMP.rows.forEach((r,i)=>{const m=d['m'+i];if(!m)throw new Error('Choose an account for '+r.name+' ending '+r.num.slice(-4)+', or Ignore it');if(m=='-')return;if(used.has(m))throw new Error(m+' is chosen twice');used.add(m);items.push([m,r.bal,+D.a.find(x=>x[0]==m)[5]||0]);map[m]=r.num.slice(-4)});
+    await upBal(IMP.date,items);
+    await putR('Accounts!L3:L13',[['Bank account (last 4)'],...Array.from({length:10},(_,j)=>[map[D.a[j]?.[0]]??D.a[j]?.[11]??''])]);
+    await load();await saveSnap(IMP.date);IMP=null;toast(`Imported ${items.length} balances and saved a snapshot`);await refresh()},
   trade:async d=>{const u=Math.abs(+d.units)*(d.side=='Sell'?-1:1);await put('Trades',D.nt,[[ser(d.date),d.ticker.trim(),u,+d.price,+d.fee||0,'']]);toast('Trade saved');await refresh()},
   div:async d=>{await put('Dividends',D.nd,[[ser(d.date),d.ticker.trim(),+d.amt,'']]);toast('Dividend saved');await refresh()},
   item:async d=>{const p=d.freq[0]=='%';await put('BudgetItems',D.ni,[[d.name.trim(),d.cat,d.freq,p?+d.amt/100:+d.amt,d.acct,'']]);toast('Budget item saved');await refresh()}};
-async function snap(){const k=D.k;await put('Snapshots',D.sn.length+4,[[ser(today()),k[0],k[3],k[4],k[2]]]);toast('Snapshot saved');await refresh()}
+async function snap(){await saveSnap(ser(today()));toast('Snapshot saved');await refresh()}
 
 const TABS={o:['Overview',ovw],m:['Money',mon],s:['Stonks',stk],b:['Budget',bud]};
 function show(){
@@ -123,8 +177,14 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(b.dataset.t){tab=b.dataset.t;show()}
   else if(b.dataset.a=='setup')setup();
   else if(b.dataset.a=='in')run(async()=>{await signIn();await refresh()});
-  else if(b.dataset.a=='snap')run(snap)});
+  else if(b.dataset.a=='snap')run(snap);
+  else if(b.dataset.a=='impx'){IMP=null;show()}});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;run(()=>FORMS[f.id](Object.fromEntries(new FormData(f))))});
-document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}});
+document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}
+  if(e.target.id=='rep'&&e.target.files[0])run(()=>readReport(e.target.files[0]))});
+document.addEventListener('input',e=>{const f=e.target.form,pool=f?.querySelector('.pool');if(f?.id!='bal'||!pool)return;
+  const sum=[...f.querySelectorAll('.off')].reduce((s,i)=>s+(+i.value||0),0);
+  if(e.target==pool)pool.dataset.t=1;else if(!pool.dataset.t)pool.value=sum.toFixed(2);
+  const d=(+pool.value||0)-sum;f.querySelector('#chk').textContent=Math.abs(d)<.005?'Offset account matches the allocations.':`Offset account is ${money(Math.abs(d))} ${d<0?'below':'above'} the allocations.`});
 cfg.sid&&cfg.cid?gate():setup();
 </script></body></html>
