@@ -45,7 +45,7 @@ main{max-width:1240px;padding:28px 32px}.ch{height:170px}
 </style></head><body><main id="app"></main><nav id="nav" hidden></nav><div id="toast"></div>
 <script>
 const LS=localStorage,$=s=>document.querySelector(s),SCOPE='https://www.googleapis.com/auth/spreadsheets';
-let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,bsel='All',tab='o',view=LS.view||'Fortnightly';
+let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,bsel='All',dsel='All',tab='o',view=LS.view||'Fortnightly';
 const money=n=>typeof n=='number'?n.toLocaleString('en-AU',{style:'currency',currency:'AUD'}):'–';
 const pct=n=>typeof n=='number'?(n*100).toFixed(1)+'%':'';
 const pct2=n=>typeof n=='number'?(n*100).toFixed(2)+'%':'';
@@ -98,11 +98,11 @@ function imp(){
   const A=D.a.filter(a=>a[0]&&a[1]!='Offset pool');
   return `<div class="card wide"><h2>Import preview</h2><p class="mute">Report as at ${dstr(IMP.date)}. Balances will be overwritten and a snapshot saved.</p><form id="imp">${IMP.rows.map((r,i)=>{const a=A.find(x=>x[0]==r.map);
     return `<div class="g2"><label>${esc(r.name)} ending ${r.num.slice(-4)}<select name="m${i}"><option value="">Choose account</option><option value="-"${r.ign?' selected':''}>Ignore</option>${A.map(x=>`<option${x[0]==r.map?' selected':''}>${esc(x[0])}</option>`).join('')}</select></label><div class="r"><span class="mute">${a?money(a[4])+' now':''}</span><br><b>${money(r.bal)}</b></div></div>`}).join('')}<button>Overwrite balances and save snapshot</button><button type="button" class="ghost" data-a="impx">Cancel</button></form></div>`}
-const RG=['Overview!A4:B14','Overview!A17:B21','Positions!A4:N33','Accounts!A4:L13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:L503','Balances!A4:B1003','Trades!A4:F1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23','Snapshots!A4:A503'];
+const RG=['Overview!A4:B14','Overview!A17:B21','Positions!A4:N33','Accounts!A4:L13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:L503','Balances!A4:B1003','Trades!A4:F1003','Dividends!A4:C503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23','Snapshots!A4:A503'];
 async function load(){
   const j=await api('values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&'+RG.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
   const v=j.valueRanges.map(x=>x.values||[]);
-  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],bk:v[7],nsn:v[15].length+4,nb:v[7].length+4,tr:v[8],nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],np:v[13].length+4,tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
+  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],bk:v[7],nsn:v[15].length+4,nb:v[7].length+4,tr:v[8],nt:v[8].length+4,dv:v[9],nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],np:v[13].length+4,tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
 async function refresh(){await load();show()}
 async function run(fn){try{await fn()}catch(e){if(e.message=='expired'){toast('Session expired. Tap Sign in.',1);gate()}else toast(e.message,1)}}
 
@@ -153,11 +153,17 @@ function stk(){
   const donut=held.map((r,i)=>{const p=r[8]/tot*100,e=`<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${PAL[i%8]}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${25-off}"/>`;off+=p;return e}).join('');
   const gains=[...held].sort((a,b)=>b[10]-a[10]),mx=Math.max(...gains.map(r=>Math.abs(r[10]||0)),.0001);
   const T=([a,b,g])=>`<div class="card tile"><span class="mute">${a}</span><b class="${g?cls(b):''}">${g==2?pct(b):money(b)}</b></div>`;
+  const dv=D.dv.filter(r=>typeof r[0]=='number'&&r[2]),dt=[...new Set(dv.map(r=>r[1]))].sort(),dtot={},dm={},ds=dv.filter(r=>dsel=='All'||r[1]==dsel);
+  dv.forEach(r=>dtot[r[1]]=(dtot[r[1]]||0)+r[2]);
+  ds.forEach(r=>{const d=new Date((r[0]-25569)*864e5),q=d.getUTCFullYear()*12+d.getUTCMonth();dm[q]=(dm[q]||0)+r[2]});
+  const dk=Object.keys(dm).map(Number),dlo=Math.min(...dk),divm=dk.length?Array.from({length:Math.max(...dk)-dlo+1},(_,i)=>[Date.UTC(Math.floor((dlo+i)/12),(dlo+i)%12,1)/864e5+25569,dm[dlo+i]||0]):[];
+  const dall=dv.reduce((a,r)=>a+r[2],0),dmx=Math.max(...Object.values(dtot),1);
+  const divs=`<div class="card"><h2>Dividends by stock</h2><div class="row" style="border:0"><span>Total received</span><b>${money(dall)}</b></div>${Object.entries(dtot).sort((a,b)=>b[1]-a[1]).map(([t,v])=>`<div class="row" style="border:0;padding-bottom:0"><span>${esc(t)}</span><span>${money(v)} (${pct(v/dall)})</span></div><div class="bar"><i style="width:${v/dmx*100}%;background:var(--acc)"></i></div>`).join('')}</div>${chart(divm,['Dividends per month',1],`<label>Show<select id="dsel"><option>All</option>${dt.map(t=>`<option${t==dsel?' selected':''}>${esc(t)}</option>`).join('')}</select></label><p class="mute">${dsel=='All'?'All stocks':esc(dsel)}: ${money(ds.reduce((a,r)=>a+r[2],0))} in ${ds.length} payments</p>`)}`;
   return `<div class="tiles">${[['Portfolio value',k[1]],['Net invested',k[5]],['Profit',k[6],1],['Total return',k[9],2]].map(T).join('')}</div>
   <div class="cols"><div class="card"><h2>Composition</h2><div class="row" style="justify-content:center"><svg viewBox="0 0 42 42" width="170" height="170" role="img" aria-label="Portfolio composition">${donut}</svg></div>${held.map((r,i)=>`<div class="row"><span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${PAL[i%8]};margin-right:8px"></i>${esc(r[0])}</span><span>${pct(r[8]/tot)} <span class="mute">${money(r[8])}</span></span></div>`).join('')}</div>
   <div class="card"><h2>Gain by holding</h2>${gains.map(r=>`<div><div class="row" style="border:0;padding-bottom:0"><span>${esc(r[0])}</span><span class="${cls(r[9])}">${pct(r[10])} (${sgn(r[9])})</span></div><div class="bar"><i style="width:${Math.abs(r[10]||0)/mx*100}%;background:var(${r[9]<0?'--neg':'--acc'})"></i></div></div>`).join('')}</div>
   ${chart(inv,['Net invested over time',1,1],`<p class="mute">Portfolio value ${money(k[1])}, a gain of <span class="${cls(k[6])}">${sgn(k[6])}</span></p>`)}
-  ${chart(buys,['Buys per month',1],`<label>Show<select id="bsel"><option>All</option>${tks.map(t=>`<option${t==bsel?' selected':''}>${esc(t)}</option>`).join('')}</select></label>`)}</div>`+stkForms()}
+  ${chart(buys,['Buys per month',1],`<label>Show<select id="bsel"><option>All</option>${tks.map(t=>`<option${t==bsel?' selected':''}>${esc(t)}</option>`).join('')}</select></label>`)}${divs}</div>`+stkForms()}
 
 const VC={Yearly:7,'Half-yearly':8,Quarterly:9,Monthly:10,Fortnightly:11,Weekly:12},CATS=['Income','Expenses','Spending','Savings'],FREQ=[...Object.keys(VC),'% disposable','% net income'],CC={Income:'var(--acc)',Expenses:'#b8872f',Spending:'#4a79c4',Savings:'#7a5bb3'};
 const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
@@ -211,6 +217,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;run(()=>FORMS[f.id](Object.fromEntries(new FormData(f))))});
 document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}
   if(e.target.id=='bsel'){bsel=e.target.value;show()}
+  if(e.target.id=='dsel'){dsel=e.target.value;show()}
   if(e.target.id=='rep'&&e.target.files[0])run(()=>readReport(e.target.files[0]))});
 document.addEventListener('input',e=>{const f=e.target.form,pool=f?.querySelector('.pool');if(f?.id!='bal'||!pool)return;
   const sum=[...f.querySelectorAll('.off')].reduce((s,i)=>s+(+i.value||0),0);
