@@ -1,0 +1,130 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c"><title>Money</title>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#16302a;--mute:#5d726b;--line:#d5dfdb;--acc:#1f6f5c;--neg:#b3382c;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1f1b;--card:#172a25;--ink:#e6efec;--mute:#93aaa2;--line:#27413a;--acc:#5fc4a8;--neg:#f08a7e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:40px;line-height:1.1;margin:2px 0;letter-spacing:-.02em;font-weight:600}
+h2{font-size:16px;margin:0 0 8px}
+.mute{color:var(--mute);font-size:13px}.pos{color:var(--acc)}.neg{color:var(--neg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row h2{margin:0}.r{text-align:right}
+.ch{width:100%;height:120px;display:block;margin-top:10px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--mute);font-size:13px}td:first-child,th:first-child{text-align:left}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:42px}
+button{background:var(--acc);color:var(--bg);border:0;border-radius:8px;padding:10px 14px;min-height:42px;font-weight:600;cursor:pointer}
+button.ghost{background:none;color:var(--acc);border:1px solid var(--line)}button:disabled{opacity:.5}
+form{display:grid;gap:8px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mute);border-radius:0;min-height:56px;font-weight:500}nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 2px var(--acc)}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));padding:12px;border-radius:10px;background:var(--ink);color:var(--bg);opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}#toast.show{opacity:1}#toast.bad{background:var(--neg);color:#fff}
+details{font-size:13px;color:var(--mute);margin:12px 0}
+</style></head><body><main id="app"></main><nav id="nav" hidden></nav><div id="toast"></div>
+<script>
+const LS=localStorage,$=s=>document.querySelector(s),SCOPE='https://www.googleapis.com/auth/spreadsheets';
+let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,tab='o',view=LS.view||'Fortnightly';
+const money=n=>typeof n=='number'?n.toLocaleString('en-AU',{style:'currency',currency:'AUD'}):'–';
+const pct=n=>typeof n=='number'?(n*100).toFixed(1)+'%':'';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dstr=n=>new Date((n-25569)*864e5).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const ser=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5+25569};
+const today=()=>new Date().toLocaleDateString('en-CA');
+const cls=n=>n<0?'neg':'pos',sgn=n=>typeof n=='number'?(n>=0?'+':'')+money(n):'';
+const row=(a,b,c='')=>`<div class="row"><span>${a}</span><b class="${c}">${b}</b></div>`;
+function toast(m,bad){const t=$('#toast');t.textContent=m;t.className=bad?'bad show':'show';setTimeout(()=>t.className='',3500)}
+
+function signIn(){return new Promise((ok,no)=>{
+  tc=tc||google.accounts.oauth2.initTokenClient({client_id:cfg.cid,scope:SCOPE,callback:()=>{}});
+  tc.callback=r=>r.access_token?(tok=r.access_token,ok()):no(new Error(r.error||'Sign-in failed'));
+  tc.requestAccessToken()})}
+async function api(p,o={}){
+  const r=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sid}/${p}`,{...o,headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'}});
+  if(r.status==401)throw new Error('expired');
+  const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);return j}
+const COL='ABCDEFGHIJKLMNO';
+const put=(tab,r,v)=>api(`values/${tab}!A${r}:${COL[v[0].length-1]}${r+v.length-1}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:v})});
+
+const RG=['Overview!A4:B14','Overview!A17:B21','Overview!A25:H39','Accounts!A4:K13','Accounts!A16:C22','Interest!A6:L41','Snapshots!A4:D503','Balances!A4:A1003','Trades!A4:A1003','Dividends!A4:A503','BudgetItems!A4:A103','BudgetItems!A4:O103','Budget!A19:F31','Positions!A4:A33','Settings!J13:J23'];
+async function load(){
+  const j=await api('values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&'+RG.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
+  const v=j.valueRanges.map(x=>x.values||[]);
+  D={k:v[0].map(r=>r[1]),s:v[1],p:v[2],a:v[3],am:v[4].map(r=>r[2]),i:v[5],sn:v[6],nb:v[7].length+4,nt:v[8].length+4,nd:v[9].length+4,ni:v[10].length+4,b:v[11],t:v[12],tk:v[13].flat().filter(Boolean),ac:v[14].flat().filter(Boolean)}}
+async function refresh(){await load();show()}
+async function run(fn){try{await fn()}catch(e){if(e.message=='expired'){toast('Session expired. Tap Sign in.',1);gate()}else toast(e.message,1)}}
+
+function chart(rows){
+  const p=rows.filter(r=>typeof r[0]=='number'&&typeof r[3]=='number');if(p.length<2)return'';
+  const W=340,H=120,x0=p[0][0],x1=p.at(-1)[0],ys=p.map(r=>r[3]),lo=Math.min(...ys),hi=Math.max(...ys);
+  const X=d=>(d-x0)/(x1-x0)*W,Y=v=>H-4-(v-lo)/(hi-lo||1)*(H-8);
+  const d=p.map((r,i)=>(i?'L':'M')+X(r[0]).toFixed(1)+' '+Y(r[3]).toFixed(1)).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="Liquid assets over time"><path d="${d}L${W} ${H}L0 ${H}Z" fill="var(--acc)" opacity=".12"/><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div>`}
+
+function ovw(){
+  const k=D.k,ch=D.s[2]?.[1],held=D.p.filter(r=>r[7]=='Held'),other=D.p.filter(r=>r[0]&&r[7]!='Held').length;
+  return `<p class="mute">Liquid assets</p><h1>${money(k[4])}</h1>
+  <p class="${cls(ch)}">${typeof ch=='number'?sgn(ch)+' since '+dstr(D.s[0][1]):'No snapshot yet'}</p>${chart(D.sn)}
+  <div class="card">${row('Cash',money(k[0]))}${row('Stocks + Investing account',money(k[3]))}</div>
+  <div class="card"><h2>Investments</h2>${row('Profit',money(k[6]),cls(k[6]))}${row('Dividends',money(k[7]))}${row('Total return',money(k[8])+' ('+pct(k[9])+')',cls(k[8]))}${row('Est. interest this month',money(k[10]))}</div>
+  <div class="card"><h2>Positions</h2><table><tr><th>Holding</th><th>Value</th><th>Gain</th><th>%</th></tr>${held.map(r=>`<tr><td>${esc(r[0])}</td><td>${money(r[3])}</td><td class="${cls(r[4])}">${money(r[4])}</td><td>${pct(r[5])}</td></tr>`).join('')}</table>${other?`<p class="mute">${other} closed or flagged positions are on the Positions tab.</p>`:''}</div>
+  <button data-a="snap">Capture snapshot</button>`}
+
+function mon(){
+  const A=D.a.filter(a=>a[0]),c=D.am;
+  const list=A.filter(a=>a[1]!='Offset pool').map(a=>`<div class="row"><span>${esc(a[0])}${a[5]?`<br><span class="mute">incl. ${money(a[5])} offset</span>`:''}</span><span class="r"><b>${money(a[6])}</b><br><span class="mute ${cls(a[9])}">${sgn(a[9])}</span></span></div>`).join('');
+  const mi=D.i.filter(r=>typeof r[0]=='number').slice(-6).reverse().map(r=>`<tr><td>${new Date((r[0]-25569)*864e5).toLocaleDateString('en-AU',{month:'short',year:'numeric',timeZone:'UTC'})}</td><td>${money(r[11])}</td></tr>`).join('');
+  return `<h2>Cash</h2><div class="card">${list}${row('<b>Total</b>',money(c[1]))}</div>
+  <div class="card"><h2>Interest by month</h2><table>${mi}</table><p class="mute">Est. this month: ${money(c[6])}</p>${Math.abs(c[5])>.005?`<p class="neg">Offset check is ${money(c[5])}. Allocations should add up to the offset account balance.</p>`:''}</div>
+  <div class="card"><h2>Update balances</h2><form id="bal"><label>Date<input type="date" name="date" required value="${today()}"></label>${A.map((a,i)=>`<div class="g2"><label>${esc(a[0])}<input type="number" step=".01" name="b${i}" required value="${a[4]??''}"></label>${a[1]=='Offset pool'?'':`<label>Offset held elsewhere<input type="number" step=".01" name="o${i}" value="${a[5]||0}"></label>`}</div>`).join('')}<button>Save balances</button></form></div>
+  <div class="card"><h2>Bank statement import</h2><p class="mute">Coming soon.</p><button disabled>Import statement</button></div>`}
+
+function stk(){
+  const f=(id,x,b)=>`<form id="${id}"><div class="g2"><label>Date<input type="date" name="date" required value="${today()}"></label><label>Ticker<input name="ticker" list="tk" required></label></div>${x}<button>${b}</button></form>`;
+  return `<datalist id="tk">${D.tk.map(t=>`<option>${esc(t)}</option>`).join('')}</datalist>
+  <div class="card"><h2>Add trade</h2>${f('trade',`<div class="g2"><label>Type<select name="side"><option>Buy<option>Sell</select></label><label>Units<input type="number" step="any" name="units" required></label></div><div class="g2"><label>Price per unit<input type="number" step="any" name="price" required></label><label>Brokerage<input type="number" step="any" name="fee"></label></div>`,'Save trade')}</div>
+  <div class="card"><h2>Add dividend</h2>${f('div',`<label>Amount<input type="number" step=".01" name="amt" required></label>`,'Save dividend')}</div>`}
+
+const VC={Yearly:7,'Half-yearly':8,Quarterly:9,Monthly:10,Fortnightly:11,Weekly:12},CATS=['Income','Expenses','Spending','Savings'],FREQ=[...Object.keys(VC),'% disposable','% net income'];
+const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+function bud(){
+  const it=D.b.filter(r=>r[0]),c=VC[view],sum=k=>it.filter(r=>r[1]==k).reduce((s,r)=>s+(+r[c]||0),0);
+  const sec=CATS.map(k=>`<div class="card"><div class="row"><h2>${k}</h2><b>${money(sum(k))}</b></div>${it.filter(r=>r[1]==k).map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${esc(r[4])}</span></span><span class="r">${money(+r[c])}<br><span class="mute">${pct(r[13])} of income</span></span></div>`).join('')}</div>`).join('');
+  const tr=D.t.slice(0,10).filter(r=>r[0]&&typeof r[5]=='number').map(r=>`<tr><td>${esc(r[0])}</td><td>${money(r[5])}</td></tr>`).join('');
+  return `<label>View<select id="view">${Object.keys(VC).map(v=>`<option ${v==view?'selected':''}>${v}</option>`).join('')}</select></label>
+  <div class="card">${row('Left after budget',money(sum('Income')-sum('Expenses')-sum('Spending')-sum('Savings')))}</div>${sec}
+  <div class="card"><h2>Automated transfers per pay</h2><p class="mute">From ${esc(D.ac[0]||'Income')}</p><table>${tr}<tr><td><b>Total</b></td><td><b>${money(D.t[10]?.[5])}</b></td></tr></table></div>
+  <div class="card"><h2>Add budget item</h2><form id="item"><label>Name<input name="name" required></label><div class="g2"><label>Category<select name="cat">${opts(CATS)}</select></label><label>Frequency<select name="freq">${opts(FREQ)}</select></label></div><div class="g2"><label>Amount (a percent for % options)<input type="number" step="any" name="amt" required></label><label>Nominated account<select name="acct">${opts(D.ac)}</select></label></div><button>Save item</button></form></div>`}
+
+const FORMS={
+  cfg:d=>{const m=d.url.match(/\/d\/([\w-]+)/);if(!m)throw new Error('That is not a Google Sheet URL');cfg={cid:d.cid.trim(),sid:m[1]};LS.cfg=JSON.stringify(cfg);tc=null;gate()},
+  bal:async d=>{const dt=ser(d.date);await put('Balances',D.nb,D.a.filter(a=>a[0]).map((a,i)=>[dt,a[0],+d['b'+i],+d['o'+i]||0,'']));toast('Balances saved');await refresh()},
+  trade:async d=>{const u=Math.abs(+d.units)*(d.side=='Sell'?-1:1);await put('Trades',D.nt,[[ser(d.date),d.ticker.trim(),u,+d.price,+d.fee||0,'']]);toast('Trade saved');await refresh()},
+  div:async d=>{await put('Dividends',D.nd,[[ser(d.date),d.ticker.trim(),+d.amt,'']]);toast('Dividend saved');await refresh()},
+  item:async d=>{const p=d.freq[0]=='%';await put('BudgetItems',D.ni,[[d.name.trim(),d.cat,d.freq,p?+d.amt/100:+d.amt,d.acct,'']]);toast('Budget item saved');await refresh()}};
+async function snap(){const k=D.k;await put('Snapshots',D.sn.length+4,[[ser(today()),k[0],k[3],k[4],k[2]]]);toast('Snapshot saved');await refresh()}
+
+const TABS={o:['Overview',ovw],m:['Money',mon],s:['Stonks',stk],b:['Budget',bud]};
+function show(){
+  $('#nav').hidden=false;
+  $('#nav').innerHTML=Object.entries(TABS).map(([k,[n]])=>`<button data-t="${k}" class="${k==tab?'on':''}">${n}</button>`).join('');
+  $('#app').innerHTML=TABS[tab][1]()+`<p><button class="ghost" data-a="setup">Settings</button></p>`}
+function gate(){$('#nav').hidden=true;$('#app').innerHTML=`<h1>Money</h1><p class="mute">Sign in with the Google account that owns your sheet.</p><p><button data-a="in">Sign in with Google</button> <button class="ghost" data-a="setup">Settings</button></p>`}
+function setup(){$('#nav').hidden=true;$('#app').innerHTML=`<h2>Connect your sheet</h2>
+  <form id="cfg"><label>Google OAuth client ID<input name="cid" required value="${esc(cfg.cid)}"></label><label>Google Sheet URL<input name="url" required value="${cfg.sid?'https://docs.google.com/spreadsheets/d/'+cfg.sid:''}"></label><button>Save</button></form>
+  <details><summary>How to get a client ID</summary><ol><li>In console.cloud.google.com, create a project and enable the Google Sheets API.</li><li>Open the OAuth consent screen, choose External, and add your own Google account under Test users.</li><li>Go to Credentials, create an OAuth client ID of type Web application, and add your site address (for example https://yourname.github.io) under Authorised JavaScript origins.</li><li>Paste the client ID above.</li></ol></details>
+  <p class="mute">Both values stay in this browser only.</p>`}
+
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.t){tab=b.dataset.t;show()}
+  else if(b.dataset.a=='setup')setup();
+  else if(b.dataset.a=='in')run(async()=>{await signIn();await refresh()});
+  else if(b.dataset.a=='snap')run(snap)});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;run(()=>FORMS[f.id](Object.fromEntries(new FormData(f))))});
+document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}});
+cfg.sid&&cfg.cid?gate():setup();
+</script></body></html>
