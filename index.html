@@ -117,6 +117,19 @@ function chart(rows,[name,ix,line],extra=''){
   else{const w=Math.max(1,W/p.length*.7),z=Y(0);g=p.map(r=>{const y=Y(r[ix]);return`<rect x="${(X(r[0])-w/2).toFixed(1)}" y="${Math.min(y,z).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.abs(y-z).toFixed(1)}" fill="var(${r[ix]<0?'--neg':'--acc'})"/>`}).join('')+`<path d="M0 ${z}H${W}" stroke="var(--line)"/>`}
   return`<div class="sl card">${head}${extra}<svg viewBox="0 0 ${W} ${H}" class="ch" preserveAspectRatio="none" role="img" aria-label="${name}">${g}</svg><div class="row mute"><span>${dstr(x0)}</span><span>${money(lo)} to ${money(hi)}</span><span>${dstr(x1)}</span></div></div>`}
 
+function trend(tm,tp){
+  const ix={'Liquid assets':3,Cash:1,Stocks:2}[tm],p=D.sn.filter(r=>typeof r[0]=='number'&&typeof r[ix]=='number'),rows=[];let part=0;
+  const dd=r=>new Date((r[0]-25569)*864e5),yr=r=>dd(r).getUTCFullYear(),ym=r=>yr(r)*12+dd(r).getUTCMonth();
+  if(p.length&&tp=='By year'){
+    for(let y=yr(p[0]);y<=yr(p.at(-1));y++){const e=p.filter(r=>yr(r)==y).at(-1),pb=p.filter(r=>yr(r)<y).at(-1),b=pb||p.find(r=>yr(r)==y);
+      if(e&&b&&e!==b){if(!pb)part=1;rows.push([Date.UTC(y,0,1)/864e5+25569,e[ix]-b[ix]])}}}
+  else if(p.length){
+    const n=new Date(),cur=n.getUTCFullYear()*12+n.getUTCMonth();
+    for(let m=cur-11;m<=cur;m++){const e=p.filter(r=>ym(r)==m).at(-1),b=p.filter(r=>ym(r)<m).at(-1);
+      if(e&&b)rows.push([Date.UTC(Math.floor(m/12),m%12,1)/864e5+25569,e[ix]-b[ix]])}}
+  const tot=rows.reduce((a,r)=>a+r[1],0);
+  const extra=`<p class="mute">${rows.length?'Total '+sgn(tot)+(tp=='By year'?(part?'. The first year starts from the first snapshot.':''):', average '+sgn(tot/rows.length)+' a month'):''}</p>`;
+  return chart(rows,[tm+(tp=='By year'?': increase per year':': increase per month'),1],extra)}
 function ovw(){
   const k=D.k,ch=D.s[2]?.[1],held=D.p.filter(r=>r[13]=='Held'),other=D.p.filter(r=>r[0]&&r[13]!='Held').length;
   const T=([a,b,g])=>`<div class="card tile"><span class="mute">${a}</span><b class="${g?cls(b):''}">${money(b)}</b></div>`;
@@ -125,6 +138,7 @@ function ovw(){
   <div class="tiles">${[['Cash',k[0]],['Stocks + Investing',k[3]],['Profit',k[6],1],['Dividends',k[7]],['Total return',k[8],1],['Interest this month',k[10]]].map(T).join('')}</div>
   <div class="car">${CH.map(c=>chart(D.sn,c)).join('')}</div>
   <div class="card"><h2>Positions</h2><div class="plist">${held.map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${Number(r[5]).toLocaleString('en-AU',{maximumFractionDigits:6})} units, avg ${money(r[7])}, now ${money(r[4])}</span></span><span class="r">${money(r[8])}<br><span class="${cls(r[9])}">${sgn(r[9])} (${pct(r[10])})</span></span></div>`).join('')}</div>${other?`<p class="mute">${other} closed or flagged positions are on the Positions tab.</p>`:''}</div>
+  <div class="car">${[['Liquid assets','By year'],['Liquid assets','Last 12 months'],['Cash','By year'],['Cash','Last 12 months'],['Stocks','By year'],['Stocks','Last 12 months']].map(a=>trend(...a)).join('')}</div>
   <p><button data-a="snap">Capture snapshot</button></p>`}
 
 function mon(){
