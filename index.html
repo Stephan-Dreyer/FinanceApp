@@ -180,17 +180,20 @@ function stk(){
   ${chart(buys,['Buys per month',1],`<label>Show<select id="bsel"><option>All</option>${tks.map(t=>`<option${t==bsel?' selected':''}>${esc(t)}</option>`).join('')}</select></label>`)}${divs}</div>`+stkForms()}
 
 const VC={Yearly:7,'Half-yearly':8,Quarterly:9,Monthly:10,Fortnightly:11,Weekly:12},CATS=['Income','Expenses','Spending','Savings'],FREQ=[...Object.keys(VC),'% disposable','% net income'],CC={Income:'var(--acc)',Expenses:'#b8872f',Spending:'#4a79c4',Savings:'#7a5bb3'};
-const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+const opts=(a,v)=>a.map(x=>`<option${x==v?' selected':''}>${esc(x)}</option>`).join('');
+let EB=0;
 function bud(){
-  const it=D.b.filter(r=>r[0]),c=VC[view],sum=k=>it.filter(r=>r[1]==k).reduce((s,r)=>s+(+r[c]||0),0),net=sum('Income'),P=k=>net?sum(k)/net:0,out=CATS.slice(1);
-  const sec=CATS.map(k=>`<div class="card cat" style="--c:${CC[k]}"><div class="row"><h2>${k}</h2><span class="r"><b>${money(sum(k))}</b><br><span class="mute">${pct(P(k))} of income</span></span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,P(k)*100))}%;background:${CC[k]}"></i></div>${it.filter(r=>r[1]==k).map(r=>`<div class="row"><span>${esc(r[0])}<br><span class="mute">${esc(r[4])}</span></span><span class="r">${money(+r[c])}<br><span class="mute">${pct(r[13])} of income</span></span></div>`).join('')}</div>`).join('');
+  const it=D.b.map((r,j)=>(r.row=j+4,r)).filter(r=>r[0]),eb=EB&&D.b[EB-4]?.[0]?D.b[EB-4]:null,c=VC[view],sum=k=>it.filter(r=>r[1]==k).reduce((s,r)=>s+(+r[c]||0),0),net=sum('Income'),P=k=>net?sum(k)/net:0,out=CATS.slice(1);
+  const sec=CATS.map(k=>`<div class="card cat" style="--c:${CC[k]}"><div class="row"><h2>${k}</h2><span class="r"><b>${money(sum(k))}</b><br><span class="mute">${pct(P(k))} of income</span></span></div><div class="bar"><i style="width:${Math.min(100,Math.max(0,P(k)*100))}%;background:${CC[k]}"></i></div>${it.filter(r=>r[1]==k).map(r=>`<div class="row" data-e="${r.row}" style="cursor:pointer"><span>${esc(r[0])}<br><span class="mute">${esc(r[4])}</span></span><span class="r">${money(+r[c])}<br><span class="mute">${pct(r[13])} of income</span></span></div>`).join('')}</div>`).join('');
   const tr=D.t.slice(0,10).filter(r=>r[0]&&typeof r[5]=='number').map(r=>`<tr><td>${esc(r[0])}</td><td>${money(r[5])}</td></tr>`).join('');
   return `<label>View<select id="view">${Object.keys(VC).map(v=>`<option ${v==view?'selected':''}>${v}</option>`).join('')}</select></label>
   <div class="card"><div class="stack">${out.map(k=>`<i style="width:${Math.max(0,P(k)*100)}%;background:${CC[k]}"></i>`).join('')}</div><p class="mute">${out.map(k=>k+' '+pct(P(k))).join(', ')}. Left after budget ${money(net-out.reduce((s,k)=>s+sum(k),0))}</p></div>
+  <p class="mute">Tap an item to edit or delete it.</p>
   <div class="cols">${sec}</div>
   <div class="cols"><div class="card"><h2>Automated transfers per pay</h2><p class="mute">From ${esc(D.ac[0]||'Income')}</p><table>${tr}<tr><td><b>Total</b></td><td><b>${money(D.t[10]?.[5])}</b></td></tr></table></div>
-  <div class="card"><h2>Add budget item</h2><form id="item"><label>Name<input name="name" required></label><div class="g2"><label>Category<select name="cat">${opts(CATS)}</select></label><label>Frequency<select name="freq">${opts(FREQ)}</select></label></div><div class="g2"><label>Amount (a percent for % options)<input type="number" step="any" name="amt" required></label><label>Nominated account<select name="acct">${opts(D.ac)}</select></label></div><button>Save item</button></form></div></div>`}
+  <div class="card"><h2>${eb?'Edit item':'Add budget item'}</h2><form id="item"><input type="hidden" name="row" value="${eb?EB:''}"><label>Name<input name="name" required value="${eb?esc(eb[0]):''}"></label><div class="g2"><label>Category<select name="cat">${opts(CATS,eb?.[1])}</select></label><label>Frequency<select name="freq">${opts(FREQ,eb?.[2])}</select></label></div><div class="g2"><label>Amount (a percent for % options)<input type="number" step="any" name="amt" required value="${eb?(String(eb[2])[0]=='%'?+(eb[3]*100).toFixed(4):eb[3]):''}"></label><label>Nominated account<select name="acct">${opts(D.ac,eb?.[4])}</select></label></div><button>${eb?'Save changes':'Save item'}</button>${eb?'<button type="button" class="ghost" data-a="bdel">Delete</button><button type="button" class="ghost" data-a="bcan">Cancel</button>':''}</form></div></div>`}
 
+async function delItem(){const r=D.b[EB-4];if(!confirm('Delete '+r[0]+'?'))return;await put('BudgetItems',EB,[['','','','','','']]);EB=0;toast('Budget item deleted');await refresh()}
 const FORMS={
   cfg:d=>{const m=d.url.match(/\/d\/([\w-]+)/);if(!m)throw new Error('That is not a Google Sheet URL');cfg={cid:d.cid.trim(),sid:m[1]};LS.cfg=JSON.stringify(cfg);tc=null;gate()},
   bal:async d=>{await upBal(ser(d.date),D.a.filter(a=>a[0]).map((a,i)=>[a[0],+d['b'+i],+d['o'+i]||0]));toast('Balances saved');await refresh()},
@@ -205,7 +208,10 @@ const FORMS={
     if(!D.tk.some(t=>String(t).toLowerCase()==tk.toLowerCase()))await put('Positions',D.np,[[tk,(d.sym.trim()||'ASX:'+tk).toUpperCase(),'',+d.price]]);
     toast('Trade saved');await refresh()},
   div:async d=>{await put('Dividends',D.nd,[[ser(d.date),d.ticker.trim(),+d.amt,'']]);toast('Dividend saved');await refresh()},
-  item:async d=>{const p=d.freq[0]=='%';await put('BudgetItems',D.ni,[[d.name.trim(),d.cat,d.freq,p?+d.amt/100:+d.amt,d.acct,'']]);toast('Budget item saved');await refresh()}};
+  item:async d=>{const p=d.freq[0]=='%',v=[d.name.trim(),d.cat,d.freq,p?+d.amt/100:+d.amt,d.acct];
+    if(d.row){await put('BudgetItems',+d.row,[[...v,D.b[+d.row-4]?.[5]??'']]);EB=0;toast('Budget item updated')}
+    else{await put('BudgetItems',D.ni,[[...v,'']]);toast('Budget item saved')}
+    await refresh()}};
 async function snap(){await saveSnap(ser(today()));toast('Snapshot saved');await refresh()}
 
 function ratesCard(){
@@ -227,7 +233,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.dataset.a=='setup')setup();
   else if(b.dataset.a=='in')run(async()=>{await signIn();await refresh()});
   else if(b.dataset.a=='snap')run(snap);
-  else if(b.dataset.a=='impx'){IMP=null;show()}});
+  else if(b.dataset.a=='impx'){IMP=null;show()}
+  else if(b.dataset.a=='bcan'){EB=0;show()}
+  else if(b.dataset.a=='bdel')run(delItem)});
+document.addEventListener('click',e=>{const r=e.target.closest('[data-e]');if(r){EB=+r.dataset.e;show();$('#item')?.scrollIntoView({block:'center'})}});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;run(()=>FORMS[f.id](Object.fromEntries(new FormData(f))))});
 document.addEventListener('change',e=>{if(e.target.id=='view'){view=LS.view=e.target.value;show()}
   if(e.target.id=='bsel'){bsel=e.target.value;show()}
