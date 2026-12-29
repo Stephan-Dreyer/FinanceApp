@@ -1,6 +1,7 @@
 <!doctype html><html lang="en-AU"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c"><title>Money</title>
+<script src="https://accounts.google.com/gsi/client" async></script>
 <style>
 :root{--bg:#eef2f0;--card:#fff;--ink:#16302a;--mute:#5d726b;--line:#d5dfdb;--acc:#1f6f5c;--neg:#b3382c;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1f1b;--card:#172a25;--ink:#e6efec;--mute:#93aaa2;--line:#27413a;--acc:#5fc4a8;--neg:#f08a7e}}
@@ -44,7 +45,7 @@ main{max-width:1240px;padding:28px 32px}.ch{height:170px}
 </style></head><body><main id="app"></main><nav id="nav" hidden></nav><div id="toast"></div>
 <script>
 const LS=localStorage,$=s=>document.querySelector(s),SCOPE='https://www.googleapis.com/auth/spreadsheets';
-let cfg=JSON.parse(LS.cfg||'{}'),tok,D,IMP,bsel='All',dsel='All',tab='o',view=LS.view||'Fortnightly';
+let cfg=JSON.parse(LS.cfg||'{}'),tok,tc,D,IMP,bsel='All',dsel='All',tab='o',view=LS.view||'Fortnightly';
 const money=n=>typeof n=='number'?n.toLocaleString('en-AU',{style:'currency',currency:'AUD'}):'–';
 const pct=n=>typeof n=='number'?(n*100).toFixed(1)+'%':'';
 const pct2=n=>typeof n=='number'?(n*100).toFixed(2)+'%':'';
@@ -56,19 +57,10 @@ const cls=n=>n<0?'neg':'pos',sgn=n=>typeof n=='number'?(n>=0?'+':'')+money(n):''
 const row=(a,b,c='')=>`<div class="row"><span>${a}</span><b class="${c}">${b}</b></div>`;
 function toast(m,bad){const t=$('#toast');t.textContent=m;t.className=bad?'bad show':'show';setTimeout(()=>t.className='',3500)}
 
-const HERE=location.origin+location.pathname;
-function signIn(){
-  const state=crypto.randomUUID();sessionStorage.oauth=state;
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:cfg.cid,redirect_uri:HERE,response_type:'token',scope:SCOPE,state}))}
-function fromGoogle(){
-  const q=new URLSearchParams(location.hash.slice(1));
-  if(!q.has('access_token')&&!q.has('error'))return;
-  history.replaceState(null,'',HERE+location.search);
-  const ok=q.get('state')&&q.get('state')==sessionStorage.oauth;sessionStorage.removeItem('oauth');
-  if(!ok)return toast('Sign-in could not be verified. Try again.',1);
-  if(q.has('error'))return toast('Sign-in failed: '+q.get('error'),1);
-  if(!(q.get('scope')||'').split(' ').includes(SCOPE))return toast('Sheets access was not granted. Try again and allow it.',1);
-  tok=q.get('access_token')}
+function signIn(){return new Promise((ok,no)=>{
+  tc=tc||google.accounts.oauth2.initTokenClient({client_id:cfg.cid,scope:SCOPE,callback:()=>{}});
+  tc.callback=r=>r.access_token?(tok=r.access_token,ok()):no(new Error(r.error||'Sign-in failed'));
+  tc.requestAccessToken()})}
 async function api(p,o={}){
   const r=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sid}/${p}`,{...o,headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'}});
   if(r.status==401)throw new Error('expired');
@@ -203,7 +195,7 @@ function bud(){
 
 async function delItem(){const r=D.b[EB-4];if(!confirm('Delete '+r[0]+'?'))return;await put('BudgetItems',EB,[['','','','','','']]);EB=0;toast('Budget item deleted');await refresh()}
 const FORMS={
-  cfg:d=>{const m=d.url.match(/\/d\/([\w-]+)/);if(!m)throw new Error('That is not a Google Sheet URL');cfg={cid:d.cid.trim(),sid:m[1]};LS.cfg=JSON.stringify(cfg);gate()},
+  cfg:d=>{const m=d.url.match(/\/d\/([\w-]+)/);if(!m)throw new Error('That is not a Google Sheet URL');cfg={...cfg,cid:d.cid.trim(),sid:m[1]};LS.cfg=JSON.stringify(cfg);tc=null;gate()},
   bal:async d=>{await upBal(ser(d.date),D.a.filter(a=>a[0]).map((a,i)=>[a[0],+d['b'+i],+d['o'+i]||0]));toast('Balances saved');await refresh()},
   imp:async d=>{const used=new Set(),items=[],map={};
     IMP.rows.forEach((r,i)=>{const m=d['m'+i];if(!m)throw new Error('Choose an account for '+r.name+' ending '+r.num.slice(-4)+', or Ignore it');if(m=='-')return;if(used.has(m))throw new Error(m+' is chosen twice');used.add(m);items.push([m,r.bal,+D.a.find(x=>x[0]==m)[5]||0]);map[m]=r.num.slice(-4)});
@@ -228,18 +220,18 @@ function ratesCard(){
 const TABS={o:['Overview',ovw],m:['Money',mon],s:['Stonks',stk],b:['Budget',bud]};
 function show(){
   $('#nav').hidden=false;
-  $('#nav').innerHTML=Object.entries(TABS).map(([k,[n]])=>`<button data-t="${k}" class="${k==tab?'on':''}">${n}</button>`).join('');
+  $('#nav').innerHTML='<button data-h>Menu</button>'+Object.entries(TABS).map(([k,[n]])=>`<button data-t="${k}" class="${k==tab?'on':''}">${n}</button>`).join('');
   $('#app').innerHTML=TABS[tab][1]()+`<p><button class="ghost" data-a="setup">Settings</button></p>`}
 function gate(){$('#nav').hidden=true;$('#app').innerHTML=`<h1>Money</h1><p class="mute">Sign in with the Google account that owns your sheet.</p><p><button data-a="in">Sign in with Google</button> <button class="ghost" data-a="setup">Settings</button></p>`}
 function setup(){$('#nav').hidden=true;$('#app').innerHTML=`<h2>Connect your sheet</h2>
   <form id="cfg"><label>Google OAuth client ID<input name="cid" required value="${esc(cfg.cid)}"></label><label>Google Sheet URL<input name="url" required value="${cfg.sid?'https://docs.google.com/spreadsheets/d/'+cfg.sid:''}"></label><button>Save</button></form>
-  <details><summary>How to get a client ID</summary><ol><li>In console.cloud.google.com, create a project and enable the Google Sheets API.</li><li>Open the OAuth consent screen, choose External, and add your own Google account under Test users.</li><li>Go to Credentials, create an OAuth client ID of type Web application, and add this exact address under Authorised redirect URIs: <b style="overflow-wrap:anywhere">${esc(HERE)}</b></li><li>Paste the client ID above.</li></ol></details>
+  <details><summary>How to get a client ID</summary><ol><li>In console.cloud.google.com, create a project and enable the Google Sheets API.</li><li>Open the OAuth consent screen, choose External, and add your own Google account under Test users.</li><li>Go to Credentials, create an OAuth client ID of type Web application, and add your site address (for example https://yourname.github.io) under Authorised JavaScript origins.</li><li>Paste the client ID above.</li></ol></details>
   <p class="mute">Both values stay in this browser only.</p>`}
 
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){tab=b.dataset.t;show()}
   else if(b.dataset.a=='setup')setup();
-  else if(b.dataset.a=='in')run(signIn);
+  else if(b.dataset.a=='in')run(async()=>{await signIn();await refresh()});
   else if(b.dataset.a=='snap')run(snap);
   else if(b.dataset.a=='impx'){IMP=null;show()}
   else if(b.dataset.a=='bcan'){EB=0;show()}
@@ -254,7 +246,4 @@ document.addEventListener('input',e=>{const f=e.target.form,pool=f?.querySelecto
   const sum=[...f.querySelectorAll('.off')].reduce((s,i)=>s+(+i.value||0),0);
   if(e.target==pool)pool.dataset.t=1;else if(!pool.dataset.t)pool.value=sum.toFixed(2);
   const d=(+pool.value||0)-sum;f.querySelector('#chk').textContent=Math.abs(d)<.005?'Offset account matches the allocations.':`Offset account is ${money(Math.abs(d))} ${d<0?'below':'above'} the allocations.`});
-cfg.sid&&cfg.cid?gate():setup();
-fromGoogle();
-if(tok){$('#app').innerHTML='<p class="mute">Loading your sheet…</p>';run(async()=>{try{await refresh()}catch(e){gate();throw e}})}
-</script></body></html>
+</script><script src="fitness.js"></script></body></html>
